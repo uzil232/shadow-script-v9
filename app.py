@@ -4,7 +4,8 @@ import cv2
 import base64
 import matplotlib.pyplot as plt
 from Crypto.PublicKey import RSA
-from Crypto.Cipher import PKCS1_v1_5
+from Crypto.Cipher import PKCS1_v1_5, AES
+from Crypto.Random import get_random_bytes
 from PIL import Image  
 import io
 
@@ -158,6 +159,61 @@ def rsa_decrypt(cipher_text, priv_key_str):
     except Exception as e: 
         return f"❌ ERROR SYSTEM: Gagal melakukan dekripsi. Data rusak atau format kunci salah. (Detail: {str(e)})", False
 
+# --- HYBRID CRYPTOSYSTEM FOR FILE CRYPTOR (AES-128 GCM + RSA) ---
+def hybrid_encrypt_file(file_bytes, pub_key_str):
+    try:
+        # 1. Generate session key AES (16 bytes / 128-bit)
+        aes_key = get_random_bytes(16)
+        
+        # 2. Enkripsi file data mentah pake AES GCM mode
+        aes_cipher = AES.new(aes_key, AES.MODE_GCM)
+        ciphertext, tag = aes_cipher.encrypt_and_digest(file_bytes)
+        
+        # 3. Bungkus kunci AES tadi pake Public Key RSA target
+        rsa_key = RSA.import_key(pub_key_str.strip())
+        rsa_cipher = PKCS1_v1_5.new(rsa_key)
+        encrypted_aes_key = rsa_cipher.encrypt(aes_key)
+        
+        # 4. Satukan semua variabel ke dalam satu biner payload untuk di-download (.enc)
+        # Struktur: Panjang Kunci RSA (2 bytes) + Kunci AES Terpaku + IV + Tag + Ciphertext File
+        hybrid_payload = (
+            len(encrypted_aes_key).to_bytes(2, byteorder='big') +
+            encrypted_aes_key +
+            aes_cipher.nonce +
+            tag +
+            ciphertext
+        )
+        return hybrid_payload, True
+    except Exception as e:
+        return f"Gagal Enkripsi File. Detail: {str(e)}", False
+
+def hybrid_decrypt_file(payload_bytes, priv_key_str):
+    try:
+        # 1. Ambil panjang enkripsi kunci AES
+        key_len = int.from_bytes(payload_bytes[:2], byteorder='big')
+        
+        # 2. Urai strukturnya kembali sesuai urutan pas enkripsi
+        idx = 2
+        encrypted_aes_key = payload_bytes[idx : idx + key_len]; idx += key_len
+        nonce = payload_bytes[idx : idx + 16]; idx += 16
+        tag = payload_bytes[idx : idx + 16]; idx += 16
+        ciphertext = payload_bytes[idx:]
+        
+        # 3. Bongkar kunci AES pake Private Key RSA milik kita
+        rsa_key = RSA.import_key(priv_key_str.strip())
+        rsa_cipher = PKCS1_v1_5.new(rsa_key)
+        sentinel = b"ERR"
+        aes_key = rsa_cipher.decrypt(encrypted_aes_key, sentinel)
+        if aes_key == sentinel:
+            return "❌ ERROR CRITICAL: Otorisasi Gagal! Private Key salah atau tidak cocok.", False
+            
+        # 4. Dekripsi file utama menggunakan kunci AES yang berhasil dibongkar
+        aes_cipher = AES.new(aes_key, AES.MODE_GCM, nonce=nonce)
+        decrypted_file_bytes = aes_cipher.decrypt_and_verify(ciphertext, tag)
+        return decrypted_file_bytes, True
+    except Exception as e:
+        return f"❌ ERROR SYSTEM: Gagal memulihkan file. File rusak atau kunci tidak valid. (Detail: {str(e)})", False
+
 # --- 3. STEGANOGRAFI: LSB INJECTION ---
 def lsb_embed(img, data, variant, seed):
     if variant == "Random LSB" and not seed: 
@@ -276,12 +332,13 @@ if 'saved_img_name' not in st.session_state: st.session_state['saved_img_name'] 
 with st.sidebar:
     st.markdown('<h1 class="sidebar-title">🎭 Shadow-Script</h1>', unsafe_allow_html=True)
     st.markdown('<p style="color:#a855f7; font-size:12px; font-weight:bold; margin-top:-10px;">Hybrid Classic & Modern Cryptosystem</p>', unsafe_allow_html=True)
-    operator_name = st.text_input("Operator System:", value="Fauzil / Partner")
+    operator_name = st.text_input("Operator System:", value="Fauzil muttaqin")
     st.divider()
     menu = st.radio("Sistem Navigasi Core:", [
         "1. Identity Setup (Admin/User)", 
         "2. Sender Module (Encrypt & Hide)", 
-        "3. Receiver Module (Extract & Decrypt)"
+        "3. Receiver Module (Extract & Decrypt)",
+        "4. File Cryptor Module (Document Shield)"
     ])
     st.divider()
     if st.button("🗑️ Reset Core Session"):
@@ -291,7 +348,7 @@ with st.sidebar:
 # --- MODULE 1: SETUP KUNCI ---
 if menu == "1. Identity Setup (Admin/User)":
     st.header("🔑 RSA Key Management Engine")
-    st.info("Gunakan menu ini untuk membuat sepasang identitas kriptografi baru. Bagikan Public Key ke rekan Anda, kunci rapat-rapat Private Key Anda.")
+    st.info("Gunakan menu ini untuk membuat sepasang identitas kriptografi baru.kunci rapat-rapat Private Key Anda.")
     st.markdown('<div class="module-card">', unsafe_allow_html=True)
     if st.button("Generate RSA 2048-bit Identity Matrix"):
         new_key = RSA.generate(2048)
@@ -335,7 +392,7 @@ elif menu == "2. Sender Module (Encrypt & Hide)":
     caesar_shift = st.number_input("Tentukan Nilai Pergeseran (Key Shift):", min_value=1, max_value=255, value=10, step=1)
     
     st.subheader("🛠️ Kriptosistem Layer 2: Asymmetric RSA (Modern)")
-    st.session_state.sender_pub = st.text_area("Input Public Key Penerima Target:", value=st.session_state.sender_pub, placeholder="Tempel Public Key pasangan lu di sini...")
+    st.session_state.sender_pub = st.text_area("Input Public Key Penerima Target:", value=st.session_state.sender_pub, placeholder="Tempel Public Key disini...")
     
     if st.button("Jalankan Enkripsi Hybrid"):
         if not st.session_state.sender_msg or not st.session_state.sender_pub: 
@@ -489,7 +546,7 @@ elif menu == "3. Receiver Module (Extract & Decrypt)":
                         with st.expander("👁️ Klik untuk Melihat Proses Matematika Balik (Modulo 256)", expanded=True):
                             st.markdown("**Rumus Utama Dekripsi:** $D(c) = (c - k) \pmod{256}$")
                             for log in math_logs_dec:
-                                st.write(f"• {log}")
+                                w = st.write(f"• {log}")
                         
                         trigger_bat_effect() 
                         st.success(f"🔓 HYBRID DECIPHER SUKSES! ISI PESAN ASLI: {final_plaintext}")
@@ -500,3 +557,79 @@ elif menu == "3. Receiver Module (Extract & Decrypt)":
                     st.info("💡 Tips: Kalau ngirim antar laptop, mastiin kirim file gambar lewat 'Dokumen' di WA agar bit piksel tidak pecah.")
                     
     st.markdown('</div>', unsafe_allow_html=True)
+
+# --- NEW MODULE 4: FILE CRYPTOR (DOKUMEN/.TXT/.PDF/.DOCX) ---
+elif menu == "4. File Cryptor Module (Document Shield)":
+    st.header("🛡️ File Cryptor Module: High-Performance Document Shield")
+    st.info("Menu khusus untuk mengenkripsi berkas dokumen mentah (.pdf, .docx, .txt, dll) tanpa media gambar menggunakan standard industri Hybrid AES-GCM + RSA Matrix.")
+    
+    tab_enc, tab_dec = st.tabs(["🔒 Enkripsi File (Pengirim)", "🔓 Dekripsi File (Penerima)"])
+    
+    # --- A. SUB-TAB ENKRIPSI FILE ---
+    with tab_enc:
+        st.markdown('<div class="module-card">', unsafe_allow_html=True)
+        st.subheader("⚙️ Parameter Penguncian Berkas")
+        
+        target_pub_key = st.text_area("Masukkan Public Key RSA Tujuan:", value=st.session_state['keys']["pub"], placeholder="Tempel Public Key penerima di sini...", key="file_pub_input")
+        raw_file_up = st.file_uploader("Upload Dokumen Asli yang Ingin Diamankan:", type=["pdf", "docx", "txt", "xlsx", "zip", "png", "jpg"])
+        
+        if st.button("Eksekusi Amankan Berkas 🚀"):
+            if not target_pub_key or not raw_file_up:
+                st.error("❌ Operasi Ditolak: Public Key dan File Dokumen wajib diisi!")
+            else:
+                # Ambil byte data file mentah
+                file_bytes = raw_file_up.read()
+                
+                # Proses Enkripsi Hybrid AES + RSA
+                encrypted_payload, ok = hybrid_encrypt_file(file_bytes, target_pub_key)
+                
+                if ok:
+                    st.success(f"🔒 Berkas '{raw_file_up.name}' Sukses Dienkripsi Menjadi Paket Data Aman!")
+                    st.info("💡 Penjelasan Sistem: File berhasil dikunci menggunakan algoritma Simetris AES-GCM 128-bit, lalu Kunci AES tersebut digembok erat menggunakan Public Key RSA-2048 milik target.")
+                    
+                    # Siapkan tombol download file rusak (.enc)
+                    new_filename = raw_file_up.name + ".enc"
+                    st.download_button(
+                        label=f"📥 Download Encrypted File ({new_filename})",
+                        data=encrypted_payload,
+                        file_name=new_filename,
+                        mime="application/octet-stream"
+                    )
+                else:
+                    st.error(encrypted_payload)
+        st.markdown('</div>', unsafe_allow_html=True)
+        
+    # --- B. SUB-TAB DEKRIPSI FILE ---
+    with tab_dec:
+        st.markdown('<div class="module-card">', unsafe_allow_html=True)
+        st.subheader("⚙️ Parameter Pembongkaran Berkas")
+        
+        my_priv_key = st.text_area("Masukkan Private Key RSA Anda untuk Otorisasi:", value=st.session_state['keys']["priv"], placeholder="Tempel Private Key Anda di sini...", key="file_priv_input")
+        enc_file_up = st.file_uploader("Upload File Rusak Berformat (.enc):", type=["enc"])
+        
+        if st.button("Bongkar & Pulihkan Berkas 🔓"):
+            if not my_priv_key or not enc_file_up:
+                st.error("❌ Operasi Ditolak: Private Key dan Berkas .enc wajib dilampirkan!")
+            else:
+                # Ambil biner data enc
+                payload_bytes = enc_file_up.read()
+                
+                # Proses Dekripsi Hybrid
+                decrypted_bytes, ok = hybrid_decrypt_file(payload_bytes, my_priv_key)
+                
+                if ok:
+                    trigger_bat_effect()
+                    st.success("🔓 BERKAS SUKSES DIPULIHKAN 100% TANPA CACAT DATA!")
+                    
+                    # Kembalikan nama file asli (buang ekstensi .enc)
+                    original_name = enc_file_up.name.replace(".enc", "")
+                    
+                    st.download_button(
+                        label=f"📥 Download Original File ({original_name})",
+                        data=decrypted_bytes,
+                        file_name=original_name,
+                        mime="application/octet-stream"
+                    )
+                else:
+                    st.error(decrypted_bytes)
+        st.markdown('</div>', unsafe_allow_html=True)
