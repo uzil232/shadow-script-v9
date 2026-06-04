@@ -332,7 +332,7 @@ if 'saved_img_name' not in st.session_state: st.session_state['saved_img_name'] 
 with st.sidebar:
     st.markdown('<h1 class="sidebar-title">🎭 Shadow-Script</h1>', unsafe_allow_html=True)
     st.markdown('<p style="color:#a855f7; font-size:12px; font-weight:bold; margin-top:-10px;">Hybrid Classic & Modern Cryptosystem</p>', unsafe_allow_html=True)
-    operator_name = st.text_input("Operator System:", value="Fauzil muttaqin")
+    operator_name = st.text_input("Operator System:", value="Fauzil Muttaqin")
     st.divider()
     menu = st.radio("Sistem Navigasi Core:", [
         "1. Identity Setup (Admin/User)", 
