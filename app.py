@@ -362,7 +362,8 @@ elif menu == "2. Sender Module (Encrypt & Hide)":
     with col_c:
         caesar_shift = st.number_input("Tentukan Nilai Pergeseran (Caesar Key Shift):", min_value=1, max_value=255, value=10, step=1)
     with col_v:
-        vigenere_key = st.text_input("Tentukan Kata Kunci Vigenere (Vigenere Key):", value="SHADOW")
+        # DIUBAH DI SINI: value di-blank dan ditambahkan placeholder samar
+        vigenere_key = st.text_input("Tentukan Kata Kunci Vigenere (Vigenere Key):", value="", placeholder="Ketik kata kunci di sini...")
     
     st.subheader("🛠️ Kriptosistem Layer 3: Asymmetric RSA & Stegano Injection")
     st.session_state['sender_pub'] = st.text_area("Masukkan Kunci Publik (Public Key) Teman/Target Anda:", value=st.session_state['sender_pub'], placeholder="Tempel -----BEGIN PUBLIC KEY----- disini...")
@@ -470,7 +471,8 @@ elif menu == "3. Receiver Module (Extract & Decrypt)":
     with col_rc:
         recv_caesar_shift = st.number_input("Masukkan Kunci Pergeseran Caesar Decoder (Klasik):", min_value=1, max_value=255, value=10, step=1)
     with col_rv:
-        recv_vigenere_key = st.text_input("Masukkan Kunci Vigenere Word Decoder (Klasik):", value="SHADOW")
+        # DIUBAH DI SINI: value di-blank dan ditambahkan placeholder samar
+        recv_vigenere_key = st.text_input("Masukkan Kunci Vigenere Word Decoder (Klasik):", value="", placeholder="Ketik kata kunci di sini...")
     
     st.divider()
     st.subheader("🖼️ Stego Image Data Retrieval")
