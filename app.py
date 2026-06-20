@@ -81,12 +81,18 @@ st.markdown("""
         box-shadow: 0 4px 12px rgba(5, 150, 105, 0.3) !important;
     }
 
-    /* Custom Form Inputs Backdrops */
-    div[data-baseweb="input"], div[data-baseweb="textarea"], div[data-baseweb="input-number"] {
+    /* FIX CSS FIXED: Penargetan input dibetulkan agar selectbox tidak dipaksa melar/rusak height-nya */
+    div[data-baseweb="input"], div[data-baseweb="textarea"] {
         background-color: rgba(15, 23, 42, 0.7) !important;
         border: 1px solid #334155 !important;
         border-radius: 12px !important;
         color: #f8fafc !important;
+    }
+    
+    /* Styling khusus Selectbox biar warna matching tanpa merusak layout tinggi */
+    div[data-testid="stSelectbox"] > div {
+        background-color: rgba(15, 23, 42, 0.7) !important;
+        border-radius: 12px !important;
     }
     
     .stCodeBlock {
@@ -118,11 +124,9 @@ def trigger_bat_effect():
 # 🧠 CORE ENGINE (Kriptografi Klasik, Modern & LSB Steganografi)
 # ==============================================================================
 
-# --- 1. ALGORITMA KLASIK: CAESAR CIPHER (Dengan Trace Transparansi Matematika Modulo 256) ---
 def caesar_cipher_engine_with_trace(text, shift, mode="encrypt"):
     result = ""
     trace_logs = []
-    
     for char in text:
         orig_ascii = ord(char)
         if mode == "encrypt":
@@ -131,18 +135,35 @@ def caesar_cipher_engine_with_trace(text, shift, mode="encrypt"):
         else:
             new_ascii = (orig_ascii - shift) % 256
             calc_str = f"'{char}' (ASCII {orig_ascii}) ➡️ ({orig_ascii} - {shift}) mod 256 = {new_ascii} ➡️ '{chr(new_ascii)}'"
-            
         result += chr(new_ascii)
         trace_logs.append(calc_str)
-        
     return result, trace_logs
 
-# --- 2. ALGORITMA MODERN: ASYMMETRIC RSA ---
+def vigenere_cipher_engine_with_trace(text, key, mode="encrypt"):
+    if not key:
+        return text, ["Key Vigenere kosong, melewati proses ini."]
+    result = ""
+    trace_logs = []
+    key_ints = [ord(k) for k in key]
+    key_len = len(key_ints)
+    for i, char in enumerate(text):
+        orig_ascii = ord(char)
+        shift = key_ints[i % key_len]
+        if mode == "encrypt":
+            new_ascii = (orig_ascii + shift) % 256
+            calc_str = f"'{char}' ➡️ ({orig_ascii} + key '{key[i % key_len]}' [{shift}]) mod 256 = {new_ascii} ➡️ '{chr(new_ascii)}'"
+        else:
+            new_ascii = (orig_ascii - shift) % 256
+            calc_str = f"'{char}' ➡️ ({orig_ascii} - key '{key[i % key_len]}' [{shift}]) mod 256 = {new_ascii} ➡️ '{chr(new_ascii)}'"
+        result += chr(new_ascii)
+        trace_logs.append(calc_str)
+    return result, trace_logs
+
 def rsa_encrypt(text, pub_key_str):
     try:
         key = RSA.import_key(pub_key_str.strip())
         cipher = PKCS1_v1_5.new(key)
-        enc = cipher.encrypt(text.encode())
+        enc = cipher.encrypt(text.encode('latin-1'))
         return base64.b64encode(enc).decode(), True
     except Exception as e: 
         return f"Gagal Enkripsi RSA. Pastikan format Public Key valid! (Detail: {str(e)})", False
@@ -155,27 +176,18 @@ def rsa_decrypt(cipher_text, priv_key_str):
         dec = cipher.decrypt(base64.b64decode(cipher_text.strip()), sentinel)
         if dec == sentinel:
             return "❌ ERROR CRITICAL: Private Key tidak cocok dengan Public Key yang digunakan saat mengunci pesan!", False
-        return dec.decode(), True
+        return dec.decode('latin-1'), True
     except Exception as e: 
         return f"❌ ERROR SYSTEM: Gagal melakukan dekripsi. Data rusak atau format kunci salah. (Detail: {str(e)})", False
 
-# --- HYBRID CRYPTOSYSTEM FOR FILE CRYPTOR (AES-128 GCM + RSA) ---
 def hybrid_encrypt_file(file_bytes, pub_key_str):
     try:
-        # 1. Generate session key AES (16 bytes / 128-bit)
         aes_key = get_random_bytes(16)
-        
-        # 2. Enkripsi file data mentah pake AES GCM mode
         aes_cipher = AES.new(aes_key, AES.MODE_GCM)
         ciphertext, tag = aes_cipher.encrypt_and_digest(file_bytes)
-        
-        # 3. Bungkus kunci AES tadi pake Public Key RSA target
         rsa_key = RSA.import_key(pub_key_str.strip())
         rsa_cipher = PKCS1_v1_5.new(rsa_key)
         encrypted_aes_key = rsa_cipher.encrypt(aes_key)
-        
-        # 4. Satukan semua variabel ke dalam satu biner payload untuk di-download (.enc)
-        # Struktur: Panjang Kunci RSA (2 bytes) + Kunci AES Terpaku + IV + Tag + Ciphertext File
         hybrid_payload = (
             len(encrypted_aes_key).to_bytes(2, byteorder='big') +
             encrypted_aes_key +
@@ -189,102 +201,77 @@ def hybrid_encrypt_file(file_bytes, pub_key_str):
 
 def hybrid_decrypt_file(payload_bytes, priv_key_str):
     try:
-        # 1. Ambil panjang enkripsi kunci AES
         key_len = int.from_bytes(payload_bytes[:2], byteorder='big')
-        
-        # 2. Urai strukturnya kembali sesuai urutan pas enkripsi
         idx = 2
         encrypted_aes_key = payload_bytes[idx : idx + key_len]; idx += key_len
         nonce = payload_bytes[idx : idx + 16]; idx += 16
         tag = payload_bytes[idx : idx + 16]; idx += 16
         ciphertext = payload_bytes[idx:]
-        
-        # 3. Bongkar kunci AES pake Private Key RSA milik kita
         rsa_key = RSA.import_key(priv_key_str.strip())
         rsa_cipher = PKCS1_v1_5.new(rsa_key)
         sentinel = b"ERR"
         aes_key = rsa_cipher.decrypt(encrypted_aes_key, sentinel)
         if aes_key == sentinel:
             return "❌ ERROR CRITICAL: Otorisasi Gagal! Private Key salah atau tidak cocok.", False
-            
-        # 4. Dekripsi file utama menggunakan kunci AES yang berhasil dibongkar
         aes_cipher = AES.new(aes_key, AES.MODE_GCM, nonce=nonce)
         decrypted_file_bytes = aes_cipher.decrypt_and_verify(ciphertext, tag)
         return decrypted_file_bytes, True
     except Exception as e:
         return f"❌ ERROR SYSTEM: Gagal memulihkan file. File rusak atau kunci tidak valid. (Detail: {str(e)})", False
 
-# --- 3. STEGANOGRAFI: LSB INJECTION ---
 def lsb_embed(img, data, variant, seed):
     if variant == "Random LSB" and not seed: 
         return None, "Password Wajib Diisi untuk Metode Random LSB!"
-        
     header = "SHADOW_V5_"
-    footer = "_END_OF_SHADOW_"
-    full_data = header + data + footer
-    
+    footer = "END_OF_SHADOW"
+    full_data = header + data.strip() + footer
     bin_data = "".join(format(ord(i), '08b') for i in full_data)
     data_len = len(bin_data)
-    
     h, w, c = img.shape
     total_capacity = h * w * c
-    
     if data_len > total_capacity: 
         return None, "Ukuran pesan terlalu besar untuk resolusi gambar ini!"
-    
     stego_img = img.copy()
-    
     coords = []
     for row in range(h):
         for col in range(w):
             for ch in range(c):
                 coords.append((row, col, ch))
-                
     if variant == "Random LSB":
         np.random.seed(sum(ord(char) for char in seed))
         np.random.shuffle(coords)
-        
     for i, bit in enumerate(bin_data):
         r, col, ch = coords[i]
         stego_img[r, col, ch] = (stego_img[r, col, ch] & 0xFE) | int(bit)
-        
     return stego_img, None
 
 def lsb_extract(img, variant, seed):
     if variant == "Random LSB" and not seed:
         return "❌ ERROR: Mode Random membutuhkan password pengunci!", False
-        
     h, w, c = img.shape
     coords = []
     for row in range(h):
         for col in range(w):
             for ch in range(c):
                 coords.append((row, col, ch))
-                
     if variant == "Random LSB":
         np.random.seed(sum(ord(char) for char in seed))
         np.random.shuffle(coords)
-        
     bits = ""
-    max_bits = min(32000, len(coords))
-    
+    max_bits = min(48000, len(coords))
     for i in range(max_bits):
         r, col, ch = coords[i]
         bits += str(img[r, col, ch] & 1)
-        
     try:
         chars = [bits[i:i+8] for i in range(0, len(bits), 8)]
         full_extracted_str = ""
         for b in chars:
             if len(b) == 8:
                 full_extracted_str += chr(int(b, 2))
-        
-        if "SHADOW_V5_" not in full_extracted_str or "_END_OF_SHADOW_" not in full_extracted_str:
+        if "SHADOW_V5_" not in full_extracted_str or "END_OF_SHADOW" not in full_extracted_str:
             return "❌ ERROR METHOD: Gagal menemukan tanda data. Metode LSB, Password, atau Gambar salah!", False
-            
         start_idx = full_extracted_str.find("SHADOW_V5_") + len("SHADOW_V5_")
-        end_idx = full_extracted_str.find("_END_OF_SHADOW_")
-        
+        end_idx = full_extracted_str.find("END_OF_SHADOW")
         clean_ciphertext = full_extracted_str[start_idx:end_idx]
         return clean_ciphertext, True
     except Exception as e: 
@@ -294,31 +281,25 @@ def plot_advanced_forensics(orig, stego, mode_name):
     plt.style.use('dark_background')
     diff = cv2.absdiff(orig, stego)
     mutation_map = (diff[:,:,0] * 255).astype(np.uint8)
-    
     fig, axs = plt.subplots(2, 2, figsize=(12, 8))
     fig.patch.set_facecolor('none') 
-    
     axs[0, 0].imshow(orig)
     axs[0, 0].set_title("1. Original Image Preview", color='#6366f1', weight='bold')
     axs[0, 0].axis('off')
-    
     axs[0, 1].imshow(mutation_map, cmap='gray')
     axs[0, 1].set_title(f"2. Pixel Mutation Map ({mode_name})", color='#6366f1', weight='bold')
     axs[0, 1].axis('off')
-    
     axs[1, 0].hist(orig.ravel(), bins=256, color='#3b82f6', alpha=0.6)
     axs[1, 0].set_title("3. Original Color Histogram", color='#94a3b8')
     axs[1, 0].set_facecolor('none')
-    
     axs[1, 1].hist(stego.ravel(), bins=256, color='#a855f7', alpha=0.6)
     axs[1, 1].set_title("4. Stego Color Histogram", color='#94a3b8')
     axs[1, 1].set_facecolor('none')
-    
     plt.tight_layout()
     return fig
 
 # ==============================================================================
-# 📱 APP CONTROLLER (Persistent Session State)
+# 📱 APP CONTROLLER (Persistent Session State & UI Routing)
 # ==============================================================================
 
 if 'keys' not in st.session_state: st.session_state['keys'] = {"pub": "", "priv": ""}
@@ -348,7 +329,7 @@ with st.sidebar:
 # --- MODULE 1: SETUP KUNCI ---
 if menu == "1. Identity Setup (Admin/User)":
     st.header("🔑 RSA Key Management Engine")
-    st.info("Gunakan menu ini untuk membuat sepasang identitas kriptografi baru.kunci rapat-rapat Private Key Anda.")
+    st.info("Gunakan menu ini untuk membuat sepasang identitas kriptografi baru. Kunci rapat-rapat Private Key Anda.")
     st.markdown('<div class="module-card">', unsafe_allow_html=True)
     if st.button("Generate RSA 2048-bit Identity Matrix"):
         new_key = RSA.generate(2048)
@@ -358,27 +339,15 @@ if menu == "1. Identity Setup (Admin/User)":
     
     if st.session_state['keys']["pub"]:
         st.write("---")
-        c1, c2 = st.columns(2)
-        
-        with c1: 
+        col_pub, col_priv = st.columns(2)
+        with col_pub: 
             st.markdown("🌐 **Public Key (Klik kanan-atas untuk salin):**")
             st.code(st.session_state['keys']["pub"], language="markdown")
-            st.download_button(
-                label="📥 Download Public Key (.txt)",
-                data=st.session_state['keys']["pub"],
-                file_name="public_key.txt",
-                mime="text/plain"
-            )
-            
-        with c2: 
+            st.download_button("📥 Download Public Key (.txt)", data=st.session_state['keys']["pub"], file_name="public_key.txt", mime="text/plain")
+        with col_priv: 
             st.markdown("🔏 **Private Key (RAHASIA - Jangan Dibagikan):**")
             st.code(st.session_state['keys']["priv"], language="markdown")
-            st.download_button(
-                label="📥 Download Private Key (.txt)",
-                data=st.session_state['keys']["priv"],
-                file_name="private_key.txt",
-                mime="text/plain"
-            )
+            st.download_button("📥 Download Private Key (.txt)", data=st.session_state['keys']["priv"], file_name="private_key.txt", mime="text/plain")
     st.markdown('</div>', unsafe_allow_html=True)
 
 # --- MODULE 2: SENDER (PENGIRIM) ---
@@ -386,67 +355,76 @@ elif menu == "2. Sender Module (Encrypt & Hide)":
     st.header("📤 Sender Module: Secure Hybrid Carrier Injection")
     st.markdown('<div class="module-card">', unsafe_allow_html=True)
     
-    st.session_state.sender_msg = st.text_input("Input Teks Rahasia:", value=st.session_state.sender_msg, placeholder="Ketik pesan Anda di sini...")
+    st.session_state['sender_msg'] = st.text_input("Tulis Pesan Rahasia yang Ingin Dikirim:", value=st.session_state['sender_msg'], placeholder="Ketik pesan Anda di sini...")
     
-    st.subheader("🛠️ Kriptosistem Layer 1: Caesar Cipher (Klasik)")
-    caesar_shift = st.number_input("Tentukan Nilai Pergeseran (Key Shift):", min_value=1, max_value=255, value=10, step=1)
+    st.subheader("🛠️ Kriptosistem Layer 1 & 2: Kombinasi Kunci Klasik")
+    col_c, col_v = st.columns(2)
+    with col_c:
+        caesar_shift = st.number_input("Tentukan Nilai Pergeseran (Caesar Key Shift):", min_value=1, max_value=255, value=10, step=1)
+    with col_v:
+        vigenere_key = st.text_input("Tentukan Kata Kunci Vigenere (Vigenere Key):", value="SHADOW")
     
-    st.subheader("🛠️ Kriptosistem Layer 2: Asymmetric RSA (Modern)")
-    st.session_state.sender_pub = st.text_area("Input Public Key Penerima Target:", value=st.session_state.sender_pub, placeholder="Tempel Public Key disini...")
+    st.subheader("🛠️ Kriptosistem Layer 3: Asymmetric RSA & Stegano Injection")
+    st.session_state['sender_pub'] = st.text_area("Masukkan Kunci Publik (Public Key) Teman/Target Anda:", value=st.session_state['sender_pub'], placeholder="Tempel -----BEGIN PUBLIC KEY----- disini...")
     
     if st.button("Jalankan Enkripsi Hybrid"):
-        if not st.session_state.sender_msg or not st.session_state.sender_pub: 
+        if not st.session_state['sender_msg'] or not st.session_state['sender_pub']: 
             st.error("Gagal Operasi: Kolom isi pesan dan kunci tujuan tidak boleh kosong!")
         else:
-            # Step 1: Jalankan Kripto Klasik Caesar Cipher + Ambil Logs Matematikanya
-            classic_cipher, math_logs = caesar_cipher_engine_with_trace(st.session_state.sender_msg, caesar_shift, mode="encrypt")
-            
-            # Step 2: Jalankan Kripto Modern RSA dari hasil Caesar Cipher (Super Double Layer!)
-            res, ok = rsa_encrypt(classic_cipher, st.session_state.sender_pub)
-            
+            caesar_cipher, caesar_logs = caesar_cipher_engine_with_trace(st.session_state['sender_msg'], caesar_shift, mode="encrypt")
+            classic_cipher, vigenere_logs = vigenere_cipher_engine_with_trace(caesar_cipher, vigenere_key, mode="encrypt")
+            res, ok = rsa_encrypt(classic_cipher, st.session_state['sender_pub'])
             if ok: 
-                st.session_state.last_cipher = res
-                st.success("🔒 Sukses Enkripsi Super! Pesan melalui proses Caesar Cipher -> RSA Core.")
-                
-                # --- CONTAINER TRANSPARANSI PROSES MATEMATIKA ---
+                st.session_state['last_cipher'] = res
+                st.success("🔒 Sukses Enkripsi Super! Pesan melalui proses Caesar -> Vigenere -> RSA Core.")
                 st.markdown("### 🧮 Transparansi Proses Kriptografi Klasik")
-                with st.expander("👁️ Klik untuk Melihat Proses Matematika Per Karakter (Modulo 256)", expanded=True):
-                    st.markdown("**Rumus Utama Enkripsi:** $E(x) = (x + k) \pmod{256}$")
-                    for log in math_logs:
-                        st.write(f"• {log}")
-                
-                # Menampilkan demonstrasi perbedaan kelemahan klasik vs modern untuk bahan presentasi
+                c_tab1, c_tab2 = st.tabs(["📊 Logs Caesar", "📊 Logs Vigenere"])
+                with c_tab1:
+                    st.markdown("**Rumus Utama Caesar Enkripsi:** $E(x) = (x + k) \\pmod{256}$")
+                    for log in caesar_logs: st.write(f"• {log}")
+                with c_tab2:
+                    st.markdown("**Rumus Utama Vigenere Enkripsi:** $E(x) = (x + k_{i}) \\pmod{256}$")
+                    for log in vigenere_logs: st.write(f"• {log}")
                 col_demo1, col_demo2 = st.columns(2)
                 with col_demo1:
-                    st.warning("⚠️ Layer Klasik (Caesar Cipher Text):")
+                    st.warning("⚠️ Layer Klasik (Caesar + Vigenere Text):")
                     st.code(classic_cipher)
                 with col_demo2:
                     st.info("💎 Layer Modern (Final RSA Encrypted Base64):")
                     st.code(res)
             else: 
                 st.error(res)
-                st.session_state.last_cipher = None
+                st.session_state['last_cipher'] = None
             
-    if st.session_state.last_cipher:
-        st.divider()
-        st.subheader("🖼️ Steganography Injection Panel")
-        
-        file_up = st.file_uploader("Pilih Objek Foto PNG Asli (Carrier):", type=["png"])
-        
-        if file_up:
-            pil_raw = Image.open(file_up).convert("RGB")
-            st.session_state.saved_img_matrix = np.array(pil_raw, dtype=np.uint8)
-            st.session_state.saved_img_name = file_up.name
-        
-        if st.session_state.saved_img_matrix is not None:
-            raw_rgb = st.session_state.saved_img_matrix
-            img_name = st.session_state.saved_img_name
+    st.divider()
+    st.subheader("🖼️ Steganography Injection Panel")
+    
+    # Grid horizontal murni yang aman dan seimbang
+    c1, c2 = st.columns(2)
+    with c1: 
+        stego_mode = st.selectbox("Metode Mapping Koordinat LSB (Syarat UAS):", ["Sequential LSB", "Random LSB"], key="sender_stego_variant")
+    with c2: 
+        if stego_mode == "Random LSB":
+            stego_pwd = st.text_input("Suntik Password Pengunci LSB (Wajib):", type="password", key="sender_stego_seed")
+        else:
+            stego_pwd = ""
             
-            h, w, c = raw_rgb.shape
-            total_capacity_bits = h * w * c
-            
-            header_len = len("SHADOW_V5_") + len("_END_OF_SHADOW_")
-            required_bits = (header_len + len(st.session_state.last_cipher)) * 8
+    file_up = st.file_uploader("Pilih Objek Foto PNG Asli (Carrier Induk Utama):", type=["png"])
+    
+    if file_up:
+        pil_raw = Image.open(file_up).convert("RGB")
+        st.session_state['saved_img_matrix'] = np.array(pil_raw, dtype=np.uint8)
+        st.session_state['saved_img_name'] = file_up.name
+    
+    if st.session_state['saved_img_matrix'] is not None:
+        raw_rgb = st.session_state['saved_img_matrix']
+        img_name = st.session_state['saved_img_name']
+        h, w, c = raw_rgb.shape
+        total_capacity_bits = h * w * c
+        
+        if st.session_state['last_cipher']:
+            header_len = len("SHADOW_V5_") + len("END_OF_SHADOW")
+            required_bits = (header_len + len(st.session_state['last_cipher'])) * 8
             
             col_img1, col_img2 = st.columns([1, 2])
             with col_img1:
@@ -456,180 +434,126 @@ elif menu == "2. Sender Module (Encrypt & Hide)":
                 st.write(f"• Dimensi Gambar: `{w} x {h}` px (`{c}` Channels)")
                 st.write(f"• Total Space Tersedia: `{total_capacity_bits}` bits")
                 st.write(f"• Bit Terpakai Payload: `{required_bits}` bits")
-                
                 if required_bits > total_capacity_bits:
-                    st.error(f"❌ DATA OVERFLOW: Resolusi gambar terlalu rendah.")
-                    st.session_state.stego_success = False
-                else:
-                    st.success("✅ Kapasitas gambar memadai untuk menampung enkripsi payload.")
-            
-            c1, c2 = st.columns(2)
-            with c1: stego_mode = st.selectbox("Algoritma Pemetaan LSB:", ["Sequential LSB", "Random LSB"])
-            with c2: 
-                if stego_mode == "Random LSB":
-                    stego_pwd = st.text_input("Suntik Password Pengunci (Wajib):", type="password")
-                else:
-                    stego_pwd = ""
+                    st.error("❌ DATA OVERFLOW: Resolusi gambar terlalu rendah.")
             
             btn_embed = st.button("Mulai Suntik Data Rahasia", disabled=(required_bits > total_capacity_bits))
-            
             if btn_embed:
-                stego, err = lsb_embed(raw_rgb, st.session_state.last_cipher, stego_mode, stego_pwd)
+                stego, err = lsb_embed(raw_rgb, st.session_state['last_cipher'], stego_mode, stego_pwd)
                 if err: 
                     st.error(err)
-                    st.session_state.stego_success = False
                 else:
-                    st.session_state.stego_success = True
-                    st.session_state.stego_image = stego
-                    st.session_state.active_mode = stego_mode
+                    st.session_state['stego_success'] = True
+                    st.session_state['stego_image'] = stego
+                    st.session_state['active_mode'] = stego_mode
+        else:
+            st.info("💡 Foto berhasil dimuat. Silakan klik tombol 'Jalankan Enkripsi Hybrid' di atas terlebih dahulu untuk memproses pesan rahasia sebelum melakukan injeksi LSB.")
+        
+        if st.session_state.get('stego_success', False) and st.session_state['last_cipher']:
+            st.success("Injeksi Bit ke Carrier Image Selesai!")
+            st.pyplot(plot_advanced_forensics(raw_rgb, st.session_state['stego_image'], st.session_state['active_mode']))
+            pil_image = Image.fromarray(st.session_state['stego_image'].astype('uint8'))
+            img_buffer = io.BytesIO()
+            pil_image.save(img_buffer, format="PNG", compress_level=0) 
+            st.download_button("💾 Download Stego Image (PNG)", img_buffer.getvalue(), "stego_result.png", mime="image/png")
             
-            if st.session_state.stego_success and (required_bits <= total_capacity_bits):
-                st.success("Injeksi Bit ke Carrier Image Selesai!")
-                st.pyplot(plot_advanced_forensics(raw_rgb, st.session_state.stego_image, st.session_state.active_mode))
-                
-                pil_image = Image.fromarray(st.session_state.stego_image.astype('uint8'))
-                img_buffer = io.BytesIO()
-                pil_image.save(img_buffer, format="PNG", compress_level=0) 
-                stego_bytes = img_buffer.getvalue()
-                
-                st.download_button("💾 Download Stego Image (PNG)", stego_bytes, "stego_result.png", mime="image/png")
-                
     st.markdown('</div>', unsafe_allow_html=True)
 
 # --- MODULE 3: RECEIVER (PENERIMA) ---
 elif menu == "3. Receiver Module (Extract & Decrypt)":
     st.header("📥 Receiver Module: Hybrid Signal Discovery & Extraction")
     st.markdown('<div class="module-card">', unsafe_allow_html=True)
-    
     st.subheader("🔑 Input Kunci Otorisasi")
     my_priv = st.text_area("Masukkan Private Key Penerima untuk Otorisasi RSA (Modern):", value=st.session_state['keys']["priv"], placeholder="Tempel Private Key milik lu di sini...")
-    recv_caesar_shift = st.number_input("Masukkan Kunci Pergeseran Caesar (Klasik):", min_value=1, max_value=255, value=10, step=1)
+    
+    col_rc, col_rv = st.columns(2)
+    with col_rc:
+        recv_caesar_shift = st.number_input("Masukkan Kunci Pergeseran Caesar Decoder (Klasik):", min_value=1, max_value=255, value=10, step=1)
+    with col_rv:
+        recv_vigenere_key = st.text_input("Masukkan Kunci Vigenere Word Decoder (Klasik):", value="SHADOW")
     
     st.divider()
     st.subheader("🖼️ Stego Image Data Retrieval")
-    stego_up = st.file_uploader("Upload Stego Image Target (PNG):", type=["png"])
     
+    c1, c2 = st.columns(2)
+    with c1: 
+        ex_mode = st.selectbox("Metode Pembacaan LSB (Syarat UAS):", ["Sequential LSB", "Random LSB"], key="receiver_stego_variant")
+    with c2: 
+        if ex_mode == "Random LSB":
+            ex_pwd = st.text_input("Password Dekode Akses LSB:", type="password", key="receiver_stego_seed")
+        else:
+            ex_pwd = ""
+            
+    stego_up = st.file_uploader("Upload Stego Image Target (PNG):", type=["png"])
     if stego_up:
         pil_stego = Image.open(stego_up).convert("RGB")
         img_stego_rgb = np.array(pil_stego, dtype=np.uint8)
-        
-        c1, c2 = st.columns(2)
-        with c1: ex_mode = st.selectbox("Metode Pembacaan LSB:", ["Sequential LSB", "Random LSB"])
-        with c2: 
-            if ex_mode == "Random LSB":
-                ex_pwd = st.text_input("Password Dekode Akses:", type="password")
-            else:
-                ex_pwd = ""
-        
         if st.button("Bongkar, Ekstrak & Dekripsi Pesan"):
             if not my_priv:
                 st.error("❌ Gagal Operasi: Masukkan Private Key lu dulu di kolom atas, bro!")
             else:
-                # Step 1: Ekstrak dari LSB Gambar
                 extracted, ok_lsb = lsb_extract(img_stego_rgb, ex_mode, ex_pwd)
                 if ok_lsb:
                     clean_ciphertext = extracted.strip()
                     st.success("🔒 Ciphertext Berhasil Diekstrak dari Gambar LSB!")
                     st.code(clean_ciphertext)
-                    
-                    # Step 2: Dekripsi Layer Modern (RSA)
                     rsa_decoded, ok_rsa = rsa_decrypt(clean_ciphertext, my_priv)
                     if ok_rsa:
-                        st.warning("🔓 Layer Modern (RSA) Terbuka. Hasil Teks Masih Terkunci Caesar Cipher:")
+                        st.warning("🔓 Layer Modern (RSA) Terbuka. Hasil Teks Masih Terkunci Vigenere + Caesar:")
                         st.code(rsa_decoded)
-                        
-                        # Step 3: Dekripsi Layer Klasik (Caesar) + Ambil Logs Matematika Baliknya
-                        final_plaintext, math_logs_dec = caesar_cipher_engine_with_trace(rsa_decoded, recv_caesar_shift, mode="decrypt")
-                        
-                        # --- CONTAINER TRANSPARANSI PROSES MATEMATIKA DEKRIPSI ---
+                        vigenere_decoded, vigenere_logs_dec = vigenere_cipher_engine_with_trace(rsa_decoded, recv_vigenere_key, mode="decrypt")
+                        final_plaintext, caesar_logs_dec = caesar_cipher_engine_with_trace(vigenere_decoded, recv_caesar_shift, mode="decrypt")
                         st.markdown("### 🧮 Transparansi Proses Dekripsi Klasik")
-                        with st.expander("👁️ Klik untuk Melihat Proses Matematika Balik (Modulo 256)", expanded=True):
-                            st.markdown("**Rumus Utama Dekripsi:** $D(c) = (c - k) \pmod{256}$")
-                            for log in math_logs_dec:
-                                w = st.write(f"• {log}")
-                        
+                        r_tab1, r_tab2 = st.tabs(["📊 Decrypt Vigenere", "📊 Decrypt Caesar"])
+                        with r_tab1:
+                            st.markdown("**Rumus Utama Vigenere Dekripsi:** $D(c) = (c - k_{i}) \\pmod{256}$")
+                            for log in vigenere_logs_dec: st.write(f"• {log}")
+                        with r_tab2:
+                            st.markdown("**Rumus Utama Caesar Dekripsi:** $D(c) = (c - k) \\pmod{256}$")
+                            for log in caesar_logs_dec: st.write(f"• {log}")
                         trigger_bat_effect() 
                         st.success(f"🔓 HYBRID DECIPHER SUKSES! ISI PESAN ASLI: {final_plaintext}")
                     else:
                         st.error(rsa_decoded)
                 else:
                     st.error(extracted)
-                    st.info("💡 Tips: Kalau ngirim antar laptop, mastiin kirim file gambar lewat 'Dokumen' di WA agar bit piksel tidak pecah.")
-                    
     st.markdown('</div>', unsafe_allow_html=True)
 
-# --- NEW MODULE 4: FILE CRYPTOR (DOKUMEN/.TXT/.PDF/.DOCX) ---
+# --- MODULE 4: FILE CRYPTOR ---
 elif menu == "4. File Cryptor Module (Document Shield)":
     st.header("🛡️ File Cryptor Module: High-Performance Document Shield")
-    st.info("Menu khusus untuk mengenkripsi berkas dokumen mentah (.pdf, .docx, .txt, dll) tanpa media gambar menggunakan standard industri Hybrid AES-GCM + RSA Matrix.")
-    
     tab_enc, tab_dec = st.tabs(["🔒 Enkripsi File (Pengirim)", "🔓 Dekripsi File (Penerima)"])
-    
-    # --- A. SUB-TAB ENKRIPSI FILE ---
     with tab_enc:
         st.markdown('<div class="module-card">', unsafe_allow_html=True)
-        st.subheader("⚙️ Parameter Penguncian Berkas")
-        
         target_pub_key = st.text_area("Masukkan Public Key RSA Tujuan:", value=st.session_state['keys']["pub"], placeholder="Tempel Public Key penerima di sini...", key="file_pub_input")
         raw_file_up = st.file_uploader("Upload Dokumen Asli yang Ingin Diamankan:", type=["pdf", "docx", "txt", "xlsx", "zip", "png", "jpg"])
-        
         if st.button("Eksekusi Amankan Berkas 🚀"):
             if not target_pub_key or not raw_file_up:
                 st.error("❌ Operasi Ditolak: Public Key dan File Dokumen wajib diisi!")
             else:
-                # Ambil byte data file mentah
                 file_bytes = raw_file_up.read()
-                
-                # Proses Enkripsi Hybrid AES + RSA
                 encrypted_payload, ok = hybrid_encrypt_file(file_bytes, target_pub_key)
-                
                 if ok:
                     st.success(f"🔒 Berkas '{raw_file_up.name}' Sukses Dienkripsi Menjadi Paket Data Aman!")
-                    st.info("💡 Penjelasan Sistem: File berhasil dikunci menggunakan algoritma Simetris AES-GCM 128-bit, lalu Kunci AES tersebut digembok erat menggunakan Public Key RSA-2048 milik target.")
-                    
-                    # Siapkan tombol download file rusak (.enc)
-                    new_filename = raw_file_up.name + ".enc"
-                    st.download_button(
-                        label=f"📥 Download Encrypted File ({new_filename})",
-                        data=encrypted_payload,
-                        file_name=new_filename,
-                        mime="application/octet-stream"
-                    )
+                    st.download_button(label=f"📥 Download Encrypted File ({raw_file_up.name}.enc)", data=encrypted_payload, file_name=f"{raw_file_up.name}.enc", mime="application/octet-stream")
                 else:
                     st.error(encrypted_payload)
         st.markdown('</div>', unsafe_allow_html=True)
-        
-    # --- B. SUB-TAB DEKRIPSI FILE ---
     with tab_dec:
         st.markdown('<div class="module-card">', unsafe_allow_html=True)
-        st.subheader("⚙️ Parameter Pembongkaran Berkas")
-        
         my_priv_key = st.text_area("Masukkan Private Key RSA Anda untuk Otorisasi:", value=st.session_state['keys']["priv"], placeholder="Tempel Private Key Anda di sini...", key="file_priv_input")
         enc_file_up = st.file_uploader("Upload File Rusak Berformat (.enc):", type=["enc"])
-        
         if st.button("Bongkar & Pulihkan Berkas 🔓"):
             if not my_priv_key or not enc_file_up:
                 st.error("❌ Operasi Ditolak: Private Key dan Berkas .enc wajib dilampirkan!")
             else:
-                # Ambil biner data enc
                 payload_bytes = enc_file_up.read()
-                
-                # Proses Dekripsi Hybrid
                 decrypted_bytes, ok = hybrid_decrypt_file(payload_bytes, my_priv_key)
-                
                 if ok:
                     trigger_bat_effect()
                     st.success("🔓 BERKAS SUKSES DIPULIHKAN 100% TANPA CACAT DATA!")
-                    
-                    # Kembalikan nama file asli (buang ekstensi .enc)
                     original_name = enc_file_up.name.replace(".enc", "")
-                    
-                    st.download_button(
-                        label=f"📥 Download Original File ({original_name})",
-                        data=decrypted_bytes,
-                        file_name=original_name,
-                        mime="application/octet-stream"
-                    )
+                    st.download_button(label=f"📥 Download Original File ({original_name})", data=decrypted_bytes, file_name=original_name, mime="application/octet-stream")
                 else:
                     st.error(decrypted_bytes)
         st.markdown('</div>', unsafe_allow_html=True)
